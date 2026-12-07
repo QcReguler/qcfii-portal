@@ -180,11 +180,88 @@ async function openStoredDocument(encodedPath){
 }
 
 async function renderApprovals(){
- let b=document.getElementById('approvalRows');if(!sb||role!=='owner'){b.innerHTML='<tr><td colspan="5" class="empty">Menu ini hanya untuk Owner yang sudah terverifikasi.</td></tr>';return}
- const {data,error}=await sb.from('approval_requests').select('id,entity_type,entity_id,requested_by,status,created_at').eq('status','submitted').order('created_at',{ascending:false});
- if(error){b.innerHTML='<tr><td colspan="5" class="empty">Gagal memuat approval: '+escapeHtml(error.message)+'</td></tr>';return}
- if(!data||!data.length){b.innerHTML='<tr><td colspan="5" class="empty">Belum ada pengajuan.</td></tr>';return}
- b.innerHTML=data.map(x=>'<tr><td>'+escapeHtml(x.entity_type)+'</td><td>'+escapeHtml(x.entity_id)+'</td><td>'+escapeHtml(x.requested_by)+'</td><td><span class="tag amber">Menunggu</span></td><td><button class="btn" onclick="decideApproval(\''+x.id+'\',\''+x.entity_type+'\',\''+x.entity_id+'\',true)">Setujui</button> <button class="btn red" onclick="decideApproval(\''+x.id+'\',\''+x.entity_type+'\',\''+x.entity_id+'\',false)">Tolak</button></td></tr>').join('');
+  const b = document.getElementById('approvalRows');
+
+  if(!sb || role !== 'owner'){
+    b.innerHTML = '<tr><td colspan="5" class="empty">Menu ini hanya untuk Owner yang sudah terverifikasi.</td></tr>';
+    return;
+  }
+
+  const {data, error} = await sb
+    .from('approval_requests')
+    .select('id,entity_type,entity_id,requested_by,status,created_at')
+    .eq('status','submitted')
+    .order('created_at',{ascending:false});
+
+  if(error){
+    b.innerHTML = '<tr><td colspan="5" class="empty">Gagal memuat approval: '+escapeHtml(error.message)+'</td></tr>';
+    return;
+  }
+
+  if(!data || !data.length){
+    b.innerHTML = '<tr><td colspan="5" class="empty">Belum ada pengajuan.</td></tr>';
+    return;
+  }
+
+  const userIds = [...new Set(data.map(x=>x.requested_by).filter(Boolean))];
+
+  const {data:profiles} = await sb
+    .from('profiles')
+    .select('user_id,display_name,email')
+    .in('user_id',userIds);
+
+  const profileMap = Object.fromEntries(
+    (profiles || []).map(p=>[p.user_id,p])
+  );
+
+  const tableMap = {
+    document:'documents',
+    problem:'quality_problems',
+    kaizen:'kaizens'
+  };
+
+  const codeMap = {
+    document:'doc_code',
+    problem:'problem_code',
+    kaizen:'kaizen_code'
+  };
+
+  const rows = await Promise.all(data.map(async x=>{
+    const table = tableMap[x.entity_type];
+    let summary = 'Data tidak ditemukan';
+
+    if(table){
+      const {data:item} = await sb
+        .from(table)
+        .select('*')
+        .eq('id',x.entity_id)
+        .maybeSingle();
+
+      if(item){
+        const code = item[codeMap[x.entity_type]] || '';
+        const title = item.title || '';
+        summary = (code ? code+' - ' : '') + title;
+      }
+    }
+
+    const p = profileMap[x.requested_by];
+    const requester = p
+      ? (p.display_name || p.email || 'Anggota')
+      : 'Anggota';
+
+    return `<tr>
+      <td>${escapeHtml(x.entity_type)}</td>
+      <td>${escapeHtml(summary)}</td>
+      <td>${escapeHtml(requester)}</td>
+      <td><span class="tag amber">Menunggu</span></td>
+      <td>
+        <button class="btn" onclick="decideApproval('${x.id}','${x.entity_type}','${x.entity_id}',true)">Setujui</button>
+        <button class="btn danger" onclick="decideApproval('${x.id}','${x.entity_type}','${x.entity_id}',false)">Tolak</button>
+      </td>
+    </tr>`;
+  }));
+
+  b.innerHTML = rows.join('');
 }
 async function decideApproval(requestId,entityType,entityId,approve){
  if(role!=='owner'||!currentUser){alert('Hanya Owner terverifikasi yang dapat menyetujui.');return}
