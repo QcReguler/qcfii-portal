@@ -278,6 +278,46 @@ function inviteDemo(){alert('Undangan pengguna belum tersedia. Harus dibuat mela
 function filterPublicDocs(q){let items=document.querySelectorAll('#publicDocList .doc');items.forEach(x=>x.style.display=x.innerText.toLowerCase().includes(q.toLowerCase())?'':'none')}
 function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
+async function loadPublicDocuments(){
+  const list = document.getElementById('publicDocList');
+
+  if(!list || !sb) return;
+
+  list.innerHTML = '<div class="doc">Memuat dokumen publik...</div>';
+
+  const { data, error } = await sb
+    .from('documents')
+    .select('doc_code,title,doc_type,department,revision')
+    .eq('status','approved')
+    .eq('is_public',true)
+    .order('updated_at',{ascending:false});
+
+  if(error){
+    list.innerHTML = '<div class="doc">Gagal memuat dokumen publik.</div>';
+    console.error(error);
+    return;
+  }
+
+  if(!data || data.length === 0){
+    list.innerHTML = '<div class="doc"><div><b>Belum ada dokumen publik</b><div class="small">Dokumen akan muncul setelah disetujui dan dipublikasikan Owner.</div></div></div>';
+    return;
+  }
+
+  list.innerHTML = data.map(d => `
+    <div class="doc">
+      <div>
+        <b>${escapeHtml(d.doc_code)} - ${escapeHtml(d.title)}</b>
+        <div class="small">
+          ${escapeHtml(d.doc_type)} |
+          ${escapeHtml(d.department || '-')} |
+          Revisi: ${escapeHtml(d.revision || '-')}
+        </div>
+      </div>
+      <span class="tag amber">Published</span>
+    </div>
+  `).join('');
+}
+
 // Supabase JS v2 client bootstrap. Publishable key is intended for browser use;
 // authorization must still be enforced by PostgreSQL RLS.
 (function initQcfiiSupabase(){
@@ -286,6 +326,7 @@ function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','
  tag.onload=async()=>{
   try{
    sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+   await loadPublicDocuments();
    setNotice('Terhubung ke layanan Supabase. Silakan login sebagai anggota.');
    const {data}=await sb.auth.getSession();
    if(data.session)await loadMemberWorkspace(data.session.user);
